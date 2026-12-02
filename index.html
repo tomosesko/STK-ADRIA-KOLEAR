@@ -303,7 +303,7 @@ function makeDemoStore(){
       id:'oi'+i, operation_id:'o1', part_name:pt.part_name, qty:pt.qty, sort_order:pt.sort_order,
       checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note:null
     })),
-    {id:'ti1', operation_id:'o2', part_name:'Preveriti hidravlično črpalko', qty:1, sort_order:1, checked:true, checked_by:'u-admin', checked_at:now.toISOString(), diverted:false, diverted_note:null, source_note:null},
+    {id:'ti1', operation_id:'o2', part_name:'Preveriti hidravlično črpalko', qty:1, sort_order:1, checked:true, checked_by:'u-admin', checked_at:now.toISOString(), diverted:false, diverted_note:null, source_note:null, added_by:'u-admin'},
     {id:'ti2', operation_id:'o2', part_name:'Zamenjati tesnilo', qty:1, sort_order:2, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note:null},
     {id:'ti3', operation_id:'o3', part_name:'Zložiti palete', qty:1, sort_order:1, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note:null},
   ];
@@ -347,6 +347,7 @@ function buildDemoDb(){
     async getProfile(userId){ return store.profiles.find(p=>p.id===userId); },
     async listProfiles(){ return store.profiles; },
     async updateProfileRole(id, role){ const p=store.profiles.find(p=>p.id===id); if(p) p.role=role; notify(); },
+    async updateProfileName(id, full_name){ const p=store.profiles.find(p=>p.id===id); if(p) p.full_name=full_name; notify(); },
     async listCranes(){ return [...store.cranes].sort((a,b)=>a.name.localeCompare(b.name)); },
     async upsertCrane(c){
       if(c.id){ Object.assign(store.cranes.find(x=>x.id===c.id), c); }
@@ -403,7 +404,7 @@ function buildDemoDb(){
     async addTaskItem(operationId, taskName){
       const items = store.operation_items.filter(i=>i.operation_id===operationId);
       const nextOrder = items.length ? Math.max(...items.map(i=>i.sort_order))+1 : 1;
-      const item = {id:uid(), operation_id:operationId, part_name:taskName, qty:1, sort_order:nextOrder, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note:null};
+      const item = {id:uid(), operation_id:operationId, part_name:taskName, qty:1, sort_order:nextOrder, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note:null, added_by:currentUser.id};
       store.operation_items.push(item);
       notify();
       return item;
@@ -494,6 +495,7 @@ function buildSupabaseDb(){
     async getProfile(userId){ return check(await sb.from('profiles').select('*').eq('id',userId).single()); },
     async listProfiles(){ return check(await sb.from('profiles').select('*').order('full_name')); },
     async updateProfileRole(id, role){ check(await sb.from('profiles').update({role}).eq('id',id)); },
+    async updateProfileName(id, full_name){ check(await sb.from('profiles').update({full_name}).eq('id',id)); },
     async listCranes(){ return check(await sb.from('cranes').select('*').order('name')); },
     async upsertCrane(c){ check(await sb.from('cranes').upsert(c)); },
     async deleteCrane(id){ check(await sb.from('cranes').delete().eq('id',id)); },
@@ -841,6 +843,8 @@ async function renderOperationsList(containerId, types, kind, title){
   const all = await db.listOperations();
   const filterKey = KIND_FILTERKEY[kind];
   const filtered = all.filter(o=>types.includes(o.type)).filter(o => State[filterKey]==='vse' ? true : o.status===State[filterKey]);
+  const profiles = await db.listProfiles();
+  const nameById = Object.fromEntries(profiles.map(p=>[p.id, p.full_name || p.email]));
 
   el.innerHTML = `
     <div class="panel">
@@ -852,14 +856,14 @@ async function renderOperationsList(containerId, types, kind, title){
           <button class="${State[filterKey]==='vse'?'active':''}" data-action="ops-filter" data-kind="${kind}" data-f="vse">Vse</button>
         </div>
       </div>
-      ${filtered.length===0 ? `<p style="color:var(--text-dim);">Ni vnosov.</p>` : filtered.map(op=>renderOpCard(op,kind)).join('')}
+      ${filtered.length===0 ? `<p style="color:var(--text-dim);">Ni vnosov.</p>` : filtered.map(op=>renderOpCard(op,kind,nameById)).join('')}
     </div>`;
 }
 async function renderOps(){ return renderOperationsList('view-ops', ['naklad','razklad'], 'ops', 'Naklad / Razklad'); }
 async function renderOpravila(){ return renderOperationsList('view-opravila', ['opravilo'], 'opravila', 'Opravila'); }
 async function renderServisi(){ return renderOperationsList('view-servisi', ['servis'], 'servisi', 'Servisi'); }
 
-function renderOpCard(op, kind){
+function renderOpCard(op, kind, nameById={}){
   const cfg = KIND_CONFIG[kind];
   const isCraneKind = kind==='ops';
   const total = op.items.length;
@@ -869,6 +873,7 @@ function renderOpCard(op, kind){
   const label = op.crane
     ? `<span class="crane-name">${escapeHtml(op.crane.name)}</span><span class="crane-code mono">${escapeHtml(op.crane.code)}</span>`
     : `<span class="crane-name">${escapeHtml(op.event?.title || 'Splošno')}</span>`;
+  const creatorName = op.event?.created_by ? nameById[op.event.created_by] : null;
   return `
     <div class="op-card">
       <div class="op-head" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">
@@ -877,6 +882,7 @@ function renderOpCard(op, kind){
         ${op.event?.urgent ? `<span class="urgent-dot" title="Nujno"></span>` : ''}
         <span class="meta">
           ${op.event?.site_name ? escapeHtml(op.event.site_name)+' · ' : ''}${op.event ? fmtDate(op.event.start_at) : ''}
+          ${creatorName ? ` · Dodal: ${escapeHtml(creatorName)}` : ''}
           <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
           ${checked}/${total}
           <span class="status-tag ${op.status}">${op.status}</span>
@@ -889,6 +895,7 @@ function renderOpCard(op, kind){
               <input type="checkbox" ${it.checked?'checked':''} ${it.diverted?'disabled':''} data-action="toggle-item" data-kind="${kind}" data-id="${it.id}">
               <div class="pname">
                 ${escapeHtml(it.part_name)} ${isCraneKind?`<span class="qty">× ${it.qty}</span>`:''}
+                ${!isCraneKind && it.added_by && nameById[it.added_by] ? `<span style="color:var(--text-dim);font-size:12px;">· Dodal: ${escapeHtml(nameById[it.added_by])}</span>`:''}
                 ${it.source_note ? `<span class="note-badge">⚠ ${escapeHtml(it.source_note)}</span>`:''}
                 ${it.diverted ? `<span class="note-badge">↪ Šlo drugam: ${escapeHtml(it.diverted_note||'')}</span>`:''}
               </div>
@@ -996,7 +1003,7 @@ async function renderAdmin(){
         <tbody>
           ${users.map(u=>`
             <tr>
-              <td>${escapeHtml(u.full_name)}</td>
+              <td><input type="text" value="${escapeHtml(u.full_name)}" placeholder="Ime in priimek" data-action="name-input" data-id="${u.id}" style="width:100%;padding:5px;background:var(--panel);border:1px solid var(--border);border-radius:6px;color:var(--text);"></td>
               <td>${escapeHtml(u.email)}</td>
               <td>
                 <select data-action="role-select" data-id="${u.id}">
@@ -1189,6 +1196,13 @@ document.addEventListener('click', async (ev)=>{
 document.addEventListener('change', async (ev)=>{
   const roleSel = ev.target.closest('[data-action="role-select"]');
   if(roleSel){ await db.updateProfileRole(roleSel.dataset.id, roleSel.value); return renderAdmin(); }
+
+  const nameInput = ev.target.closest('[data-action="name-input"]');
+  if(nameInput){
+    const v = nameInput.value.trim();
+    if(v){ await db.updateProfileName(nameInput.dataset.id, v); }
+    return renderAdmin();
+  }
 
   if(ev.target.id === 'f-type'){
     const isTask = ['opravilo','servis'].includes(ev.target.value);

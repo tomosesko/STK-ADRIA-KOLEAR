@@ -499,6 +499,22 @@ insert into cranes (code, name, model, serial_number, jib_m, height_m, base_type
 ('CTT161-SNOOPY', 'Snoopy', 'CTT 161', 'G7602018', null, 0, null, false, 'JIB: NO.1, CAB. Podnožje/sidra neznano.');
 
 -- ============================================================
+-- 12. MIGRACIJA (2. 12. 2026): sledljivost — kdo je kaj dodal
+-- Admini naj v aplikaciji vidijo ime osebe, ki je ustvarila naklad/razklad/
+-- opravilo/servis, in ime osebe, ki je dodala posamezno ročno nalogo.
+-- ============================================================
+
+alter table operation_items add column if not exists added_by uuid references profiles(id);
+alter table operation_items alter column added_by set default auth.uid();
+alter table calendar_events alter column created_by set default auth.uid();
+
+-- Prava imena namesto privzetih (email pred @), za štiri obstoječe admine:
+update profiles set full_name = 'Tomi Sesko' where email = 'sesko.tomi1@gmail.com';
+update profiles set full_name = 'Marjetka Podbregar' where email = 'megi.podbregar@gmail.com';
+update profiles set full_name = 'Vladimir Podbregar' where email = 'gerryosome@gmail.com';
+update profiles set full_name = 'Robert Trauner' where email = 'rtrauner007@gmail.com';
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

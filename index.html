@@ -206,6 +206,7 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
     <div class="who">
       <span id="who-name"></span>
       <span class="role-badge" id="who-role"></span>
+      <button class="btn btn-sm hidden" id="push-enable-btn">🔔 Omogoči obvestila</button>
       <button class="btn btn-sm" id="logout-btn">Odjava</button>
     </div>
   </header>
@@ -244,6 +245,7 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
 const SUPABASE_URL = 'https://beavixgfjxqwuaivngqm.supabase.co';
 const SUPABASE_ANON_KEY = 'sb_publishable_qvdJq6q_xqAAkS5d4jytEQ_amaYZJ0s';
 const DEMO_MODE = SUPABASE_URL === 'YOUR_SUPABASE_URL' || !SUPABASE_URL;
+const VAPID_PUBLIC_KEY = 'BKR7LCGw8y5uw4u4_2IcKcHdMpMzAB3zRzGKuwqs1sn0ipTpHoWEWrryqeX3QKj9kphsYyWbwyayaKuoSlIDj08';
 
 const DOW = ['Pon','Tor','Sre','Čet','Pet','Sob','Ned'];
 const TYPE_LABEL = {naklad:'NAKLAD', razklad:'RAZKLAD', opravilo:'OPRAVILO', servis:'SERVIS', drugo:'DRUGO'};
@@ -348,6 +350,7 @@ function buildDemoDb(){
     async listProfiles(){ return store.profiles; },
     async updateProfileRole(id, role){ const p=store.profiles.find(p=>p.id===id); if(p) p.role=role; notify(); },
     async updateProfileName(id, full_name){ const p=store.profiles.find(p=>p.id===id); if(p) p.full_name=full_name; notify(); },
+    async savePushSubscription(_sub){ /* no-op v demo načinu */ },
     async listCranes(){ return [...store.cranes].sort((a,b)=>a.name.localeCompare(b.name)); },
     async upsertCrane(c){
       if(c.id){ Object.assign(store.cranes.find(x=>x.id===c.id), c); }
@@ -496,6 +499,12 @@ function buildSupabaseDb(){
     async listProfiles(){ return check(await sb.from('profiles').select('*').order('full_name')); },
     async updateProfileRole(id, role){ check(await sb.from('profiles').update({role}).eq('id',id)); },
     async updateProfileName(id, full_name){ check(await sb.from('profiles').update({full_name}).eq('id',id)); },
+    async savePushSubscription(sub){
+      const keys = sub.toJSON().keys;
+      check(await sb.from('push_subscriptions').upsert({
+        endpoint: sub.endpoint, p256dh: keys.p256dh, auth: keys.auth
+      }, {onConflict:'endpoint'}));
+    },
     async listCranes(){ return check(await sb.from('cranes').select('*').order('name')); },
     async upsertCrane(c){ check(await sb.from('cranes').upsert(c)); },
     async deleteCrane(id){ check(await sb.from('cranes').delete().eq('id',id)); },
@@ -586,8 +595,48 @@ async function bootSession(){
   State.cranes = await db.listCranes();
   await db.checkStaleOperations();
   render();
+  initPushUi();
 }
 function isAdmin(){ return State.profile && State.profile.role === 'admin'; }
+
+/* ============================================================
+   PUSH OBVESTILA (Web Push + VAPID)
+============================================================ */
+function urlBase64ToUint8Array(base64String){
+  const padding = '='.repeat((4 - base64String.length % 4) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  return Uint8Array.from([...rawData].map(c => c.charCodeAt(0)));
+}
+function pushSupported(){ return 'serviceWorker' in navigator && 'PushManager' in window; }
+function initPushUi(){
+  const btn = document.getElementById('push-enable-btn');
+  if(!pushSupported() || Notification.permission === 'granted'){ btn.classList.add('hidden'); if(pushSupported() && Notification.permission==='granted') subscribeToPush(); return; }
+  if(Notification.permission === 'denied'){ btn.classList.add('hidden'); return; }
+  btn.classList.remove('hidden');
+}
+async function enablePushNotifications(){
+  if(!pushSupported()){ alert('Obvestila niso podprta v tem brskalniku.'); return; }
+  const perm = await Notification.requestPermission();
+  if(perm !== 'granted'){ return; }
+  document.getElementById('push-enable-btn').classList.add('hidden');
+  await subscribeToPush();
+}
+async function subscribeToPush(){
+  try{
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if(!sub){
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+      });
+    }
+    await db.savePushSubscription(sub);
+  }catch(e){ console.error('Push subscribe napaka:', e); }
+}
+document.getElementById('push-enable-btn').addEventListener('click', enablePushNotifications);
 
 /* ============================================================
    KOLEDAR — Mesec / Teden / Dan (kot Google Calendar)

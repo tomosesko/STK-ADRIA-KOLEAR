@@ -515,6 +515,29 @@ update profiles set full_name = 'Vladimir Podbregar' where email = 'gerryosome@g
 update profiles set full_name = 'Robert Trauner' where email = 'rtrauner007@gmail.com';
 
 -- ============================================================
+-- 13. MIGRACIJA (3. 12. 2026): Web Push naročnine
+-- Shrani subscription (endpoint + ključi), ki ga brskalnik vrne ob
+-- "Omogoči obvestila". Edge Function kasneje te vrstice prebere s
+-- service_role ključem (obide RLS) in vsem pošlje push.
+-- ============================================================
+
+create table push_subscriptions (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references profiles(id) default auth.uid(),
+  endpoint text not null unique,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table push_subscriptions enable row level security;
+
+create policy "select own push sub" on push_subscriptions for select to authenticated using (user_id = auth.uid());
+create policy "insert own push sub" on push_subscriptions for insert to authenticated with check (user_id = auth.uid());
+create policy "update own push sub" on push_subscriptions for update to authenticated using (user_id = auth.uid());
+create policy "delete own push sub" on push_subscriptions for delete to authenticated using (user_id = auth.uid());
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

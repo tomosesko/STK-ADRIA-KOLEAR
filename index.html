@@ -58,7 +58,7 @@ button{font-family:inherit;cursor:pointer;}
 /* ---------- app shell ---------- */
 #app{display:none;min-height:100vh;flex-direction:column;}
 #app.show{display:flex;}
-header.topbar{display:flex;align-items:center;justify-content:space-between;padding:10px 16px;border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:0;z-index:20;}
+header.topbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top));border-bottom:1px solid var(--border);background:var(--panel);position:sticky;top:0;z-index:20;}
 .brand{display:flex;align-items:center;gap:10px;font-weight:700;}
 .brand .tag{background:var(--accent);color:var(--accent-ink);font-size:11px;padding:2px 6px;border-radius:5px;}
 .who{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--text-dim);}

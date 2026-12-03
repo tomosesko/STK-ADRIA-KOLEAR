@@ -79,9 +79,9 @@ main{flex:1;padding:18px;max-width:1100px;width:100%;margin:0 auto;}
 /* ---------- calendar ---------- */
 .cal-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;}
 .cal-dow{font-size:11px;color:var(--text-dim);text-align:center;padding:4px 0;min-width:0;}
-.cal-day{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;min-height:88px;padding:6px;font-size:12px;position:relative;cursor:pointer;min-width:0;overflow:hidden;}
+.cal-day{background:var(--panel-2);border:1px solid var(--border);border-radius:8px;min-height:120px;padding:6px;font-size:12px;position:relative;cursor:pointer;min-width:0;overflow:hidden;}
 .cal-day:hover{border-color:var(--accent);}
-.cal-day.other-month{opacity:.35;}
+.cal-day.empty{background:none;border:none;cursor:default;min-height:120px;}
 .cal-day.today{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent);}
 .cal-day .num{font-weight:700;margin-bottom:4px;}
 .chip{display:block;border-radius:5px;padding:2px 5px;margin-bottom:3px;font-size:11px;color:#fff;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;}
@@ -158,7 +158,7 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
 .detail-line .k{color:var(--text-dim);display:inline-block;width:90px;}
 
 @media (max-width:640px){
-  .cal-day{min-height:64px;font-size:11px;}
+  .cal-day{min-height:92px;font-size:11px;}
   main{padding:12px;}
   .op-head .meta{display:none;}
 }
@@ -700,22 +700,24 @@ async function renderCalendarMonth(){
   const el = document.getElementById('view-calendar');
   const month = State.calDate;
   const first = new Date(month.getFullYear(), month.getMonth(), 1);
+  const daysInMonth = new Date(month.getFullYear(), month.getMonth()+1, 0).getDate();
   const startOffset = (first.getDay()+6)%7; // ponedeljek = 0
-  const gridStart = new Date(first); gridStart.setDate(first.getDate()-startOffset);
-  const gridEnd = new Date(gridStart); gridEnd.setDate(gridStart.getDate()+41);
+  const totalCells = Math.ceil((startOffset+daysInMonth)/7)*7;
 
-  calendarEventsCache = await db.listEvents(gridStart.toISOString(), gridEnd.toISOString());
+  const rangeEnd = new Date(month.getFullYear(), month.getMonth(), daysInMonth+1);
+  calendarEventsCache = await db.listEvents(first.toISOString(), rangeEnd.toISOString());
   const today = new Date(); today.setHours(0,0,0,0);
 
   let cells = '';
-  for(let i=0;i<42;i++){
-    const d = new Date(gridStart); d.setDate(gridStart.getDate()+i);
-    const inMonth = d.getMonth()===month.getMonth();
+  for(let i=0;i<totalCells;i++){
+    const dayNum = i-startOffset+1;
+    if(dayNum<1 || dayNum>daysInMonth){ cells += `<div class="cal-day empty"></div>`; continue; }
+    const d = new Date(month.getFullYear(), month.getMonth(), dayNum);
     const isToday = d.getTime()===today.getTime();
     const dayEvents = calendarEventsCache.filter(e=>sameDay(e.start_at,d)).sort((a,b)=>a.start_at.localeCompare(b.start_at));
     const shown = dayEvents.slice(0,3);
-    cells += `<div class="cal-day ${inMonth?'':'other-month'} ${isToday?'today':''}" data-action="day-click" data-date="${d.toISOString()}">
-      <div class="num">${d.getDate()}</div>
+    cells += `<div class="cal-day ${isToday?'today':''}" data-action="day-click" data-date="${d.toISOString()}">
+      <div class="num">${dayNum}</div>
       ${shown.map(e=>`<span class="chip ${e.type}" data-action="event-click" data-id="${e.id}" title="${escapeHtml(e.crane?.name||e.title||'')}">${fmtHM(e.start_at)} ${TYPE_LABEL[e.type]}${e.crane ? ' · '+escapeHtml(e.crane.name) : (e.title ? ' · '+escapeHtml(e.title) : '')}${e.urgent?' 🔴':''}</span>`).join('')}
       ${dayEvents.length>3 ? `<div class="chip-more">+${dayEvents.length-3} več</div>`:''}
     </div>`;

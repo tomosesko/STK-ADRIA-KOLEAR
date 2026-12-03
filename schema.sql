@@ -538,6 +538,72 @@ create policy "update own push sub" on push_subscriptions for update to authenti
 create policy "delete own push sub" on push_subscriptions for delete to authenticated using (user_id = auth.uid());
 
 -- ============================================================
+-- 14. MIGRACIJA (3. 12. 2026): opomniki 24h / 12h / 8h pred dogodkom
+-- Samodejno, v ozadju (pg_cron vsakih 15 min), ponovno uporabi isto
+-- Edge Function "send-push" kot za nujne alerte (klic prek pg_net,
+-- enak mehanizem kot Database Webhook, samo sprožen po uri, ne po vrstici).
+-- ============================================================
+
+alter table calendar_events
+  add column if not exists reminder_24h_sent boolean not null default false,
+  add column if not exists reminder_12h_sent boolean not null default false,
+  add column if not exists reminder_8h_sent boolean not null default false;
+
+create extension if not exists pg_cron;
+
+create or replace function send_due_reminders() returns void as $$
+declare
+  r record;
+  msg text;
+begin
+  for r in
+    select ce.id, ce.type, ce.title, c.name as crane_name, '24h' as tier, 'reminder_24h_sent' as col
+    from calendar_events ce left join cranes c on c.id = ce.crane_id
+    where not ce.reminder_24h_sent and ce.start_at <= now() + interval '24 hours' and ce.start_at > now()
+    union all
+    select ce.id, ce.type, ce.title, c.name, '12h', 'reminder_12h_sent'
+    from calendar_events ce left join cranes c on c.id = ce.crane_id
+    where not ce.reminder_12h_sent and ce.start_at <= now() + interval '12 hours' and ce.start_at > now()
+    union all
+    select ce.id, ce.type, ce.title, c.name, '8h', 'reminder_8h_sent'
+    from calendar_events ce left join cranes c on c.id = ce.crane_id
+    where not ce.reminder_8h_sent and ce.start_at <= now() + interval '8 hours' and ce.start_at > now()
+  loop
+    msg := '⏰ Čez ' || r.tier || ': ' || upper(r.type) || coalesce(' · ' || r.crane_name, '') || coalesce(' · ' || r.title, '');
+    perform net.http_post(
+      url := 'https://beavixgfjxqwuaivngqm.supabase.co/functions/v1/send-push',
+      headers := jsonb_build_object(
+        'Content-Type','application/json',
+        'apikey','sb_publishable_qvdJq6q_xqAAkS5d4jytEQ_amaYZJ0s',
+        'Authorization','Bearer sb_publishable_qvdJq6q_xqAAkS5d4jytEQ_amaYZJ0s'
+      ),
+      body := jsonb_build_object('record', jsonb_build_object('message', msg))
+    );
+    execute format('update calendar_events set %I = true where id = $1', r.col) using r.id;
+  end loop;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+select cron.schedule('send-due-reminders', '*/15 * * * *', 'select send_due_reminders();');
+
+-- Če admin spremeni datum/uro dogodka, se opomniki ponastavijo (spet se pošljejo
+-- glede na nov datum, namesto da bi ostali "že poslani" za stari datum).
+create or replace function reset_reminder_flags() returns trigger as $$
+begin
+  if NEW.start_at is distinct from OLD.start_at then
+    NEW.reminder_24h_sent := false;
+    NEW.reminder_12h_sent := false;
+    NEW.reminder_8h_sent := false;
+  end if;
+  return NEW;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+create trigger trg_reset_reminders
+before update of start_at on calendar_events
+for each row execute function reset_reminder_flags();
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

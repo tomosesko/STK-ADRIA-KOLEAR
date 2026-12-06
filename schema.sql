@@ -678,6 +678,62 @@ end;
 $$ language plpgsql security definer set search_path = public;
 
 -- ============================================================
+-- 17. MIGRACIJA (6. 12. 2026): opomniki 24h/12h/8h ciljajo na tistega, ki
+-- je prevzel nalogo (lead_id) — dobi push samo on, ne vsi. Če še nihče ni
+-- prevzel, gre opomnik vsem (enako kot prej), da nekdo prevzame.
+-- ============================================================
+
+create or replace function send_due_reminders() returns void as $$
+declare
+  r record;
+  msg text;
+  push_body jsonb;
+begin
+  for r in
+    select ce.id, ce.type, ce.title, c.name as crane_name, o.id as op_id, o.lead_id,
+           '24h' as tier, 'reminder_24h_sent' as col
+    from calendar_events ce
+      left join cranes c on c.id = ce.crane_id
+      left join operations o on o.calendar_event_id = ce.id
+    where not ce.reminder_24h_sent and ce.start_at <= now() + interval '24 hours' and ce.start_at > now()
+    union all
+    select ce.id, ce.type, ce.title, c.name, o.id, o.lead_id, '12h', 'reminder_12h_sent'
+    from calendar_events ce
+      left join cranes c on c.id = ce.crane_id
+      left join operations o on o.calendar_event_id = ce.id
+    where not ce.reminder_12h_sent and ce.start_at <= now() + interval '12 hours' and ce.start_at > now()
+    union all
+    select ce.id, ce.type, ce.title, c.name, o.id, o.lead_id, '8h', 'reminder_8h_sent'
+    from calendar_events ce
+      left join cranes c on c.id = ce.crane_id
+      left join operations o on o.calendar_event_id = ce.id
+    where not ce.reminder_8h_sent and ce.start_at <= now() + interval '8 hours' and ce.start_at > now()
+  loop
+    if r.op_id is null then
+      msg := '⏰ Čez ' || r.tier || ': ' || upper(r.type) || coalesce(' · ' || r.crane_name, '') || coalesce(' · ' || r.title, '');
+      push_body := jsonb_build_object('record', jsonb_build_object('message', msg));
+    elsif r.lead_id is not null then
+      msg := '⏰ Ti si zadolžen! Čez ' || r.tier || ': ' || upper(r.type) || coalesce(' · ' || r.crane_name, '') || coalesce(' · ' || r.title, '');
+      push_body := jsonb_build_object('record', jsonb_build_object('message', msg, 'user_id', r.lead_id));
+    else
+      msg := '⏰ Še nihče ni prevzel! Čez ' || r.tier || ': ' || upper(r.type) || coalesce(' · ' || r.crane_name, '') || coalesce(' · ' || r.title, '');
+      push_body := jsonb_build_object('record', jsonb_build_object('message', msg));
+    end if;
+    perform net.http_post(
+      url := 'https://beavixgfjxqwuaivngqm.supabase.co/functions/v1/send-push',
+      headers := jsonb_build_object(
+        'Content-Type','application/json',
+        'apikey','sb_publishable_qvdJq6q_xqAAkS5d4jytEQ_amaYZJ0s',
+        'Authorization','Bearer sb_publishable_qvdJq6q_xqAAkS5d4jytEQ_amaYZJ0s'
+      ),
+      body := push_body
+    );
+    execute format('update calendar_events set %I = true where id = $1', r.col) using r.id;
+  end loop;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

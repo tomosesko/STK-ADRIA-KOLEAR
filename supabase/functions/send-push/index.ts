@@ -27,8 +27,11 @@ Deno.serve(async (req) => {
   const record = payload.record || {};
   const title = "STK Adria";
   const body = record.message || "Novo opozorilo v aplikaciji.";
+  // Če je podan user_id, gre obvestilo samo tej osebi (npr. opomnik tistemu,
+  // ki je prevzel nalogo); brez user_id gre vsem, kot prej.
+  const userFilter = record.user_id ? `&user_id=eq.${encodeURIComponent(record.user_id)}` : "";
 
-  const subsRes = await fetch(`${SUPABASE_URL}/rest/v1/push_subscriptions?select=endpoint,p256dh,auth`, {
+  const subsRes = await fetch(`${SUPABASE_URL}/rest/v1/push_subscriptions?select=endpoint,p256dh,auth${userFilter}`, {
     headers: { apikey: SERVICE_ROLE_KEY, Authorization: `Bearer ${SERVICE_ROLE_KEY}` },
   });
   const subs: { endpoint: string; p256dh: string; auth: string }[] = await subsRes.json();

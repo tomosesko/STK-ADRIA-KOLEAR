@@ -2,7 +2,7 @@
 <html lang="sl">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <title>STK Adria — Koledar žerjavov</title>
 
 <!-- PWA: namestljivo na domači zaslon (iOS + Android) -->
@@ -153,7 +153,8 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
 .modal-backdrop{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50;}
 .modal{background:var(--panel);border:1px solid var(--border);border-radius:var(--radius);padding:20px;max-width:460px;width:100%;max-height:88vh;overflow:auto;}
 .modal h3{margin:0 0 14px;}
-.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px;}
+.modal-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px;position:sticky;bottom:0;background:var(--panel);padding-top:10px;}
+.modal-actions .err{flex:1 0 100%;margin:0 0 6px;}
 .detail-line{font-size:13px;margin-bottom:8px;}
 .detail-line .k{color:var(--text-dim);display:inline-block;width:90px;}
 
@@ -664,7 +665,7 @@ function calHeader(label){
           <button class="${State.calView==='day'?'active':''}" data-action="cal-view" data-v="day">Dan</button>
         </div>
       </div>
-      ${isAdmin() ? `<button class="btn btn-primary" data-action="new-event">+ Nov dogodek</button>` : ''}
+      <button class="btn btn-primary" data-action="new-event">+ Nov dogodek</button>
     </div>`;
 }
 
@@ -787,8 +788,8 @@ function openEventForm(prefillDate){
     <h3>Nov dogodek</h3>
     <div class="field"><label>Vrsta</label>
       <select id="f-type">
-        <option value="naklad">Naklad</option>
-        <option value="razklad">Razklad</option>
+        ${isAdmin() ? `<option value="naklad">Naklad</option>
+        <option value="razklad">Razklad</option>` : ''}
         <option value="opravilo">Opravilo (skladišče ipd.)</option>
         <option value="servis">Servis žerjava</option>
         <option value="drugo">Drugo</option>
@@ -810,8 +811,8 @@ function openEventForm(prefillDate){
       <input type="checkbox" id="f-urgent" style="width:18px;height:18px;">
       <label for="f-urgent" style="margin:0;">Nujno (takoj sproži opozorilo vsem)</label>
     </div>
-    <div class="err" id="f-err"></div>
     <div class="modal-actions">
+      <div class="err" id="f-err"></div>
       <button class="btn" data-action="modal-close">Prekliči</button>
       <button class="btn btn-primary" data-action="save-event">Shrani</button>
     </div>

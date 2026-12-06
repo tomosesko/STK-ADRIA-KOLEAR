@@ -604,6 +604,32 @@ before update of start_at on calendar_events
 for each row execute function reset_reminder_flags();
 
 -- ============================================================
+-- 15. MIGRACIJA (3. 12. 2026): Ekipa (ne-admin) lahko odda opravilo/servis/drugo.
+-- Naklad in razklad ostaneta samo za admina (vezana na nakladalne liste).
+-- ============================================================
+
+drop policy if exists "calendar_events_admin_insert" on calendar_events;
+create policy "calendar_events_insert" on calendar_events for insert
+  with check (is_admin() or type in ('opravilo','servis','drugo'));
+
+create or replace function add_task_item(op_id uuid, task_name text) returns uuid as $$
+declare
+  new_id uuid;
+  next_order integer;
+  op_type text;
+begin
+  select type into op_type from operations where id = op_id;
+  if not (is_admin() or op_type in ('opravilo','servis')) then
+    raise exception 'Nimaš dovoljenja za to vrsto opravila.';
+  end if;
+  select coalesce(max(sort_order), 0) + 1 into next_order from operation_items where operation_id = op_id;
+  insert into operation_items (operation_id, part_name, qty, sort_order)
+    values (op_id, task_name, 1, next_order) returning id into new_id;
+  return new_id;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

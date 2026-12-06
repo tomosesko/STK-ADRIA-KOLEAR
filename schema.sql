@@ -630,6 +630,54 @@ end;
 $$ language plpgsql security definer set search_path = public;
 
 -- ============================================================
+-- 16. MIGRACIJA (6. 12. 2026): "Prevzamem" — en odgovoren na nalogo.
+-- Kdorkoli izmed delavcev prevzame odprto nalogo (prvi klik zmaga); po
+-- prevzemu lahko dele obkljuka samo ta oseba ali admin (varnostna mreža).
+-- ============================================================
+
+alter table operations add column if not exists lead_id uuid references profiles(id);
+
+create or replace function claim_operation(op_id uuid) returns void as $$
+begin
+  update operations set lead_id = auth.uid() where id = op_id and lead_id is null;
+  if not found then
+    raise exception 'To je že prevzel nekdo drug.';
+  end if;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- Varnostna mreža: admin lahko kadarkoli prevzemnika spremeni ali sprosti
+-- (new_lead = null), npr. če je prevzemnik bolan/nedosegljiv. Ni (še) UI
+-- gumba za to — po potrebi klicati ročno iz SQL Editorja:
+--   select admin_set_operation_lead('<operation-id>', null);
+create or replace function admin_set_operation_lead(op_id uuid, new_lead uuid) returns void as $$
+begin
+  if not is_admin() then
+    raise exception 'Samo admin lahko to spremeni.';
+  end if;
+  update operations set lead_id = new_lead where id = op_id;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+create or replace function toggle_item_checked(item_id uuid, is_checked boolean) returns void as $$
+declare
+  op_lead uuid;
+begin
+  select o.lead_id into op_lead
+    from operations o join operation_items oi on oi.operation_id = o.id
+    where oi.id = item_id;
+  if op_lead is not null and op_lead <> auth.uid() and not is_admin() then
+    raise exception 'To lahko obkljuka samo tisti, ki je prevzel to nalogo (ali admin).';
+  end if;
+  update operation_items
+    set checked = is_checked,
+        checked_by = case when is_checked then auth.uid() else null end,
+        checked_at = case when is_checked then now() else null end
+    where id = item_id;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

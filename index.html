@@ -439,8 +439,19 @@ function buildDemoDb(){
     async listOperations(){ return store.operations.map(withJoins).sort((a,b)=> (b.event?.start_at||'').localeCompare(a.event?.start_at||'')); },
     async toggleItem(itemId, checked){
       const it = store.operation_items.find(i=>i.id===itemId);
+      const op = store.operations.find(o=>o.id===it.operation_id);
+      if(op.lead_id && op.lead_id!==currentUser.id && !isAdmin()) throw new Error('To lahko obkljuka samo tisti, ki je prevzel to nalogo (ali admin).');
       it.checked = checked; it.checked_by = checked ? currentUser.id : null; it.checked_at = checked ? new Date().toISOString() : null;
       notify();
+    },
+    async claimOperation(opId){
+      const op = store.operations.find(o=>o.id===opId);
+      if(op.lead_id) throw new Error('To je že prevzel nekdo drug.');
+      op.lead_id = currentUser.id; notify();
+    },
+    async adminSetOperationLead(opId, leadId){
+      const op = store.operations.find(o=>o.id===opId);
+      op.lead_id = leadId || null; notify();
     },
     async divertItem(itemId, note){
       const it = store.operation_items.find(i=>i.id===itemId);
@@ -531,6 +542,8 @@ function buildSupabaseDb(){
       return rows.map(r=>({...r, crane:r.cranes, event:r.calendar_events, items:(r.operation_items||[]).sort((a,b)=>a.sort_order-b.sort_order)}));
     },
     async toggleItem(itemId, checked){ check(await sb.rpc('toggle_item_checked', {item_id:itemId, is_checked:checked})); },
+    async claimOperation(opId){ check(await sb.rpc('claim_operation', {op_id:opId})); },
+    async adminSetOperationLead(opId, leadId){ check(await sb.rpc('admin_set_operation_lead', {op_id:opId, new_lead:leadId})); },
     async divertItem(itemId, note){ check(await sb.rpc('divert_item', {item_id:itemId, note})); },
     async undoDivertItem(itemId){ check(await sb.rpc('undo_divert_item', {item_id:itemId})); },
     async closeOperation(opId){ check(await sb.rpc('close_operation', {op_id:opId})); },
@@ -926,6 +939,7 @@ function renderOpCard(op, kind, nameById={}){
     ? `<span class="crane-name">${escapeHtml(op.crane.name)}</span><span class="crane-code mono">${escapeHtml(op.crane.code)}</span>`
     : `<span class="crane-name">${escapeHtml(op.event?.title || 'Splošno')}</span>`;
   const creatorName = op.event?.created_by ? nameById[op.event.created_by] : null;
+  const canCheck = !op.lead_id || op.lead_id===State.profile?.id || isAdmin();
   return `
     <div class="op-card">
       <div class="op-head" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">
@@ -935,6 +949,9 @@ function renderOpCard(op, kind, nameById={}){
         <span class="meta">
           ${op.event?.site_name ? escapeHtml(op.event.site_name)+' · ' : ''}${op.event ? fmtDate(op.event.start_at) : ''}
           ${creatorName ? ` · Dodal: ${escapeHtml(creatorName)}` : ''}
+          ${op.lead_id
+            ? ` · Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}`
+            : (op.status==='odprto' ? ` · <button class="btn btn-sm" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')}
           <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
           ${checked}/${total}
           <span class="status-tag ${op.status}">${op.status}</span>
@@ -944,7 +961,7 @@ function renderOpCard(op, kind, nameById={}){
         <div class="op-items">
           ${op.items.length===0 ? `<p style="color:var(--text-dim);font-size:13px;margin:4px 0;">${isCraneKind?'Ni postavk.':'Ni še nalog.'}</p>` : op.items.map(it=>`
             <div class="item-row ${it.diverted?'diverted':''}">
-              <input type="checkbox" ${it.checked?'checked':''} ${it.diverted?'disabled':''} data-action="toggle-item" data-kind="${kind}" data-id="${it.id}">
+              <input type="checkbox" ${it.checked?'checked':''} ${(it.diverted || !canCheck)?'disabled':''} data-action="toggle-item" data-kind="${kind}" data-id="${it.id}">
               <div class="pname">
                 ${escapeHtml(it.part_name)} ${isCraneKind?`<span class="qty">× ${it.qty}</span>`:''}
                 ${!isCraneKind && it.added_by && nameById[it.added_by] ? `<span style="color:var(--text-dim);font-size:12px;">· Dodal: ${escapeHtml(nameById[it.added_by])}</span>`:''}
@@ -1239,7 +1256,19 @@ document.addEventListener('click', async (ev)=>{
 
     case 'ops-filter': { const kind=t.dataset.kind; State[KIND_FILTERKEY[kind]] = t.dataset.f; return KIND_CONFIG[kind].render(); }
     case 'toggle-op': { const kind=t.dataset.kind; const cfg=KIND_CONFIG[kind]; State[cfg.expandedKey] = (State[cfg.expandedKey]===t.dataset.id) ? null : t.dataset.id; return cfg.render(); }
-    case 'toggle-item': { ev.stopPropagation(); const kind=t.dataset.kind; await db.toggleItem(t.dataset.id, t.checked); return KIND_CONFIG[kind].render(); }
+    case 'toggle-item': {
+      ev.stopPropagation();
+      const kind=t.dataset.kind;
+      try{ await db.toggleItem(t.dataset.id, t.checked); }
+      catch(e){ alert(e.message); }
+      return KIND_CONFIG[kind].render();
+    }
+    case 'claim-op': {
+      ev.stopPropagation();
+      try{ await db.claimOperation(t.dataset.id); }
+      catch(e){ alert(e.message); }
+      return KIND_CONFIG[t.dataset.kind].render();
+    }
     case 'divert-item': { ev.stopPropagation(); return openDivertForm(t.dataset.id); }
     case 'save-divert': return saveDivertForm(t.dataset.id);
     case 'undo-divert': { ev.stopPropagation(); await db.undoDivertItem(t.dataset.id); return renderOps(); }

@@ -844,17 +844,20 @@ async function saveEventForm(){
   if(!startLocal){ document.getElementById('f-err').textContent='Izberi čas.'; return; }
   if(!crane_id && !['opravilo','drugo'].includes(type)){ document.getElementById('f-err').textContent='Za to vrsto dogodka izberi žerjav.'; return; }
   if(endLocal && new Date(endLocal) <= new Date(startLocal)){ document.getElementById('f-err').textContent='Konec mora biti za začetkom.'; return; }
+  const btn = document.querySelector('[data-action="save-event"]');
+  btn.disabled = true; btn.textContent = 'Shranjujem…';
   try{
     const evt = await db.createEvent({crane_id, type, title, site_name, start_at: new Date(startLocal).toISOString(), end_at: endLocal ? new Date(endLocal).toISOString() : null, notes, urgent});
     if((type==='opravilo' || type==='servis') && taskLines.length){
       const op = await db.getOperationByEventId(evt.id);
-      if(op) for(const task of taskLines){ await db.addTaskItem(op.id, task); }
+      if(op) await Promise.all(taskLines.map(task => db.addTaskItem(op.id, task)));
     }
     closeModal();
-    await renderCalendar();
-    await renderOps(); await renderOpravila(); await renderServisi();
-    await refreshAlertBadge();
-  }catch(e){ document.getElementById('f-err').textContent = e.message; }
+    await render();
+  }catch(e){
+    document.getElementById('f-err').textContent = e.message;
+    btn.disabled = false; btn.textContent = 'Shrani';
+  }
 }
 const GOTO_TAB_BY_TYPE = {naklad:'ops', razklad:'ops', opravilo:'opravila', servis:'servisi'};
 function openEventDetail(id){
@@ -1177,9 +1180,8 @@ async function render(){
   await refreshAlertBadge();
 }
 async function refreshAlertBadge(){
-  const alerts = (await db.listAlerts()).filter(a=>!a.resolved);
-  const notes = (await db.listPendingNotes()).filter(n=>!n.resolved);
-  const n = alerts.length + notes.length;
+  const [alertsRaw, notesRaw] = await Promise.all([db.listAlerts(), db.listPendingNotes()]);
+  const n = alertsRaw.filter(a=>!a.resolved).length + notesRaw.filter(n=>!n.resolved).length;
   const badge = document.getElementById('alerts-count');
   badge.textContent = n;
   badge.classList.toggle('hidden', n===0);
@@ -1237,7 +1239,15 @@ document.addEventListener('click', async (ev)=>{
       return openEventDetail(t.dataset.id);
     }
     case 'save-event': return saveEventForm();
-    case 'delete-event': await db.deleteEvent(t.dataset.id); closeModal(); return render();
+    case 'delete-event': {
+      const e = calendarEventsCache.find(x=>x.id===t.dataset.id);
+      const label = e ? (e.crane ? e.crane.name : (e.title || TYPE_LABEL[e.type])) : '';
+      if(!confirm(`Izbrisati "${e?TYPE_LABEL[e.type]+' · ':''}${label}"?`)) return;
+      t.disabled = true; t.textContent = 'Brišem…';
+      await db.deleteEvent(t.dataset.id);
+      closeModal();
+      return render();
+    }
     case 'goto-ops': { closeModal(); State.tab = t.dataset.goto || 'ops'; return render(); }
     case 'cal-view': State.calView = t.dataset.v; return renderCalendar();
     case 'cal-prev': {

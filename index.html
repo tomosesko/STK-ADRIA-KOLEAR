@@ -161,7 +161,8 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
 @media (max-width:640px){
   .cal-day{min-height:92px;font-size:11px;}
   main{padding:12px;}
-  .op-head .meta{display:none;}
+  .op-head{flex-wrap:wrap;}
+  .op-head .meta{margin-left:0;width:100%;flex-wrap:wrap;}
 }
 </style>
 </head>
@@ -656,6 +657,7 @@ document.getElementById('push-enable-btn').addEventListener('click', enablePushN
    KOLEDAR — Mesec / Teden / Dan (kot Google Calendar)
 ============================================================ */
 let calendarEventsCache = [];
+let opsCache = [];
 const HOUR_START = 6, HOUR_END = 20, HOUR_PX = 48;
 
 function sameDay(iso, d){ const ed = new Date(iso); return ed.getFullYear()===d.getFullYear() && ed.getMonth()===d.getMonth() && ed.getDate()===d.getDate(); }
@@ -860,10 +862,8 @@ async function saveEventForm(){
   }
 }
 const GOTO_TAB_BY_TYPE = {naklad:'ops', razklad:'ops', opravilo:'opravila', servis:'servisi'};
-function openEventDetail(id){
-  const e = calendarEventsCache.find(x=>x.id===id);
-  if(!e) return;
-  openModal(`
+function eventDetailHtml(e){
+  return `
     <h3>${e.urgent?'🔴 ':''}${TYPE_LABEL[e.type]}</h3>
     ${e.crane ? `<div class="detail-line"><span class="k">Žerjav</span>${escapeHtml(e.crane.name)} <span class="mono">(${escapeHtml(e.crane.code)})</span></div>` : ''}
     <div class="detail-line"><span class="k">Naslov</span>${escapeHtml(e.title||'—')}</div>
@@ -876,7 +876,17 @@ function openEventDetail(id){
       ${GOTO_TAB_BY_TYPE[e.type] ? `<button class="btn btn-primary" data-action="goto-ops" data-goto="${GOTO_TAB_BY_TYPE[e.type]}">Odpri</button>`:''}
       <button class="btn" data-action="modal-close">Zapri</button>
     </div>
-  `);
+  `;
+}
+function openEventDetail(id){
+  const e = calendarEventsCache.find(x=>x.id===id);
+  if(!e) return;
+  openModal(eventDetailHtml(e));
+}
+function openOpEventDetail(opId){
+  const op = opsCache.find(o=>o.id===opId);
+  if(!op || !op.event) return;
+  openModal(eventDetailHtml({...op.event, crane: op.crane}));
 }
 
 function openDivertForm(itemId){
@@ -909,6 +919,7 @@ async function renderOperationsList(containerId, types, kind, title){
   const el = document.getElementById(containerId);
   if(!el) return;
   const all = await db.listOperations();
+  opsCache = all;
   const filterKey = KIND_FILTERKEY[kind];
   const filtered = all.filter(o=>types.includes(o.type)).filter(o => State[filterKey]==='vse' ? true : o.status===State[filterKey]);
   const profiles = await db.listProfiles();
@@ -950,6 +961,7 @@ function renderOpCard(op, kind, nameById={}){
         ${label}
         ${op.event?.urgent ? `<span class="urgent-dot" title="Nujno"></span>` : ''}
         <span class="meta">
+          <button class="btn btn-sm" data-action="op-detail" data-id="${op.id}">Podrobnosti</button>
           ${op.event?.site_name ? escapeHtml(op.event.site_name)+' · ' : ''}${op.event ? fmtDate(op.event.start_at) : ''}
           ${creatorName ? ` · Dodal: ${escapeHtml(creatorName)}` : ''}
           ${op.lead_id
@@ -1239,8 +1251,10 @@ document.addEventListener('click', async (ev)=>{
       return openEventDetail(t.dataset.id);
     }
     case 'save-event': return saveEventForm();
+    case 'op-detail': { ev.stopPropagation(); return openOpEventDetail(t.dataset.id); }
     case 'delete-event': {
-      const e = calendarEventsCache.find(x=>x.id===t.dataset.id);
+      const opMatch = opsCache.find(o=>o.event?.id===t.dataset.id);
+      const e = calendarEventsCache.find(x=>x.id===t.dataset.id) || (opMatch ? {...opMatch.event, crane: opMatch.crane} : null);
       const label = e ? (e.crane ? e.crane.name : (e.title || TYPE_LABEL[e.type])) : '';
       if(!confirm(`Izbrisati "${e?TYPE_LABEL[e.type]+' · ':''}${label}"?`)) return;
       t.disabled = true; t.textContent = 'Brišem…';

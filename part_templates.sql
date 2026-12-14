@@ -390,10 +390,10 @@ where cranes.code = 'CTT182-ALPHONSE';
 insert into part_templates (crane_id, part_name, qty, sort_order, notes)
 select id, v.part_name, v.qty, v.sort_order, v.notes from cranes,
   (values
-    ('Podnožje C45 TS21', 1, 1, 'model na tabli "CTT 182" — obravnavano kot CTT 181B-8 (preveri); 25m→zaokroženo na 27,00m'),
+    ('Podnožje C45 TS21', 1, 1, 'model na tabli "CTT 182" = Terex CTT 181B-8 TS21, baza C45 TS21 T (potrjeno iz kataloga, str. 7); 25m na tabli → 27,00 m (3 sekcije; 27,00 m je naslednja večja razpoložljiva višina)'),
     ('Stolpna sekcija TS21 22.6 (5,90 m)', 3, 2, null),
     ('Vrtljivi del + kabina', 1, 3, null),
-    ('Roka — sekcija 22 (koren)', 1, 4, null),
+    ('Roka — sekcija 22 (koren)', 1, 4, 'potrjeno iz kataloga (str. 4): sekcije 22+23+24+25+5+6+7+8 = katalogizirana "55 m" konfiguracija; dolžina roke je domet od osi stolpa, ne seštevek dolžin sekcij (surova vsota sekcij je 63,62 m)'),
     ('Roka — sekcija 23', 1, 5, null),
     ('Roka — sekcija 24', 1, 6, null),
     ('Roka — sekcija 25', 1, 7, null),
@@ -401,9 +401,9 @@ select id, v.part_name, v.qty, v.sort_order, v.notes from cranes,
     ('Roka — sekcija 6', 1, 9, null),
     ('Roka — sekcija 7', 1, 10, null),
     ('Roka — sekcija 8', 1, 11, null),
-    ('Balast A (3,5 t)', 5, 12, null),
-    ('Balast B (0,8 t)', 2, 13, null),
-    ('Counter-jip / protiroka — preveri mero, ni eksplicitno v katalogu', 1, 14, null)
+    ('Balast A (3,5 t)', 5, 12, 'potrjeno iz kataloga (str. 4), za 55 m konfiguracijo'),
+    ('Balast B (0,8 t)', 2, 13, 'potrjeno iz kataloga (str. 4), za 55 m konfiguracijo'),
+    ('Counter-jip / protiroka', 1, 14, 'COUNTERJIB COMPLETE — fiksen kos (9,70 m, 2240 kg), enak ne glede na dolžino roke (str. 11 kataloga)')
   ) as v(part_name, qty, sort_order, notes)
 where cranes.code = 'CTT182-CALIMERO';
 

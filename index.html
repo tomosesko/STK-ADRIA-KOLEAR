@@ -993,19 +993,20 @@ function renderOpCard(op, kind, nameById={}){
           <div class="detail-line"><span class="k">Naslov</span>${escapeHtml(op.event?.title||'—')}</div>
           <div class="detail-line"><span class="k">Lokacija</span>${escapeHtml(op.event?.site_name||'—')}</div>
           <div class="detail-line"><span class="k">Začetek</span>${op.event ? fmtDateTime(op.event.start_at) : '—'}</div>
+          ${isClosed ? `<div class="detail-line"><span class="k">Dodal</span>${escapeHtml(creatorName||'—')}</div>` : ''}
           ${isClosed && op.lead_id ? `<div class="detail-line"><span class="k">Vodil</span>${escapeHtml(nameById[op.lead_id]||'?')}</div>` : ''}
         </div>
         <div class="op-status-row">
           <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
           <span>${checked}/${total}</span>
           <span class="status-tag ${op.status}">${op.status}</span>
-          ${creatorName ? `<span>Dodal: ${escapeHtml(creatorName)}</span>` : ''}
+          ${!isClosed && creatorName ? `<span>Dodal: ${escapeHtml(creatorName)}</span>` : ''}
         </div>
         <div class="op-actions">
           <button class="btn btn-sm" data-action="op-detail" data-id="${op.id}">Podrobnosti</button>
-          ${op.lead_id
+          ${isClosed ? '' : (op.lead_id
             ? `<div class="btn btn-lg lead-badge">Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}</div>`
-            : (op.status==='odprto' ? `<button class="btn btn-primary btn-lg" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')}
+            : (op.status==='odprto' ? `<button class="btn btn-primary btn-lg" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : ''))}
         </div>
         ${!expanded ? `<div class="op-expand-hint">▾ Prikaži ${isCraneKind?'dele':'naloge'}</div>` : ''}
       </div>

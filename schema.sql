@@ -754,6 +754,97 @@ end;
 $$ language plpgsql security definer set search_path = public;
 
 -- ============================================================
+-- 19. MIGRACIJA (14. 12. 2026): razklad brez ujemajočega prejšnjega naklada
+-- v tej aplikaciji (žerjav je bil naložen, preden je aplikacija začela
+-- teči, ali je nekdo pozabil vnesti naklad) naj NE ostane brez postavk —
+-- pade nazaj na privzeto nakladalno listo žerjava (part_templates), enako
+-- kot naklad. Prej je v tem primeru checklist ostal prazen za vedno.
+-- ============================================================
+
+create or replace function handle_new_calendar_event() returns trigger as $$
+declare
+  new_op_id uuid;
+  src_op_id uuid;
+begin
+  if NEW.type = 'naklad' then
+    insert into operations (calendar_event_id, crane_id, type)
+      values (NEW.id, NEW.crane_id, 'naklad') returning id into new_op_id;
+
+    insert into operation_items (operation_id, part_name, qty, sort_order, source_note)
+      select new_op_id, pt.part_name, pt.qty, pt.sort_order,
+        pn.note
+      from part_templates pt
+      left join lateral (
+        select note from pending_notes
+        where crane_id = NEW.crane_id and part_name = pt.part_name and resolved = false
+        order by created_at desc limit 1
+      ) pn on true
+      where pt.crane_id = NEW.crane_id
+      order by pt.sort_order;
+
+  elsif NEW.type = 'razklad' then
+    insert into operations (calendar_event_id, crane_id, type)
+      values (NEW.id, NEW.crane_id, 'razklad') returning id into new_op_id;
+
+    select o.id into src_op_id
+      from operations o
+      join calendar_events ce on ce.id = o.calendar_event_id
+      where o.crane_id = NEW.crane_id and o.type = 'naklad' and ce.start_at <= NEW.start_at
+      order by ce.start_at desc
+      limit 1;
+
+    if src_op_id is not null then
+      insert into operation_items (operation_id, part_name, qty, sort_order, source_note)
+        select new_op_id, part_name, qty, sort_order,
+          case when diverted then ('Prejšnjič ni bil vrnjen: ' || coalesce(diverted_note, '')) else null end
+        from operation_items
+        where operation_id = src_op_id
+        order by sort_order;
+    else
+      insert into operation_items (operation_id, part_name, qty, sort_order, source_note)
+        select new_op_id, pt.part_name, pt.qty, pt.sort_order,
+          pn.note
+        from part_templates pt
+        left join lateral (
+          select note from pending_notes
+          where crane_id = NEW.crane_id and part_name = pt.part_name and resolved = false
+          order by created_at desc limit 1
+        ) pn on true
+        where pt.crane_id = NEW.crane_id
+        order by pt.sort_order;
+    end if;
+
+  elsif NEW.type in ('opravilo','servis') then
+    insert into operations (calendar_event_id, crane_id, type)
+      values (NEW.id, NEW.crane_id, NEW.type) returning id into new_op_id;
+  end if;
+
+  if NEW.urgent then
+    insert into alerts (operation_id, operation_item_id, message)
+      select o.id, null, '🔴 Nujno — ' || upper(NEW.type) || ': ' || coalesce(NEW.title, '(brez naslova)')
+      from operations o where o.calendar_event_id = NEW.id;
+  end if;
+
+  return NEW;
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- Enkratni popravek obstoječih podatkov: zapolni že ustvarjene razklade
+-- (narejene PRED zgornjim popravkom), ki trenutno nimajo niti ene postavke.
+insert into operation_items (operation_id, part_name, qty, sort_order, source_note)
+select o.id, pt.part_name, pt.qty, pt.sort_order, pn.note
+from operations o
+join part_templates pt on pt.crane_id = o.crane_id
+left join lateral (
+  select note from pending_notes
+  where crane_id = o.crane_id and part_name = pt.part_name and resolved = false
+  order by created_at desc limit 1
+) pn on true
+where o.type = 'razklad'
+  and not exists (select 1 from operation_items oi where oi.operation_id = o.id)
+order by o.id, pt.sort_order;
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

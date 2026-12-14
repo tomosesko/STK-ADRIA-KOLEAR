@@ -404,6 +404,11 @@ function buildDemoDb(){
               store.operation_items.push({id:uid(), operation_id:op.id, part_name:it.part_name, qty:it.qty, sort_order:it.sort_order, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null,
                 source_note: it.diverted ? ('Prejšnjič ni bil vrnjen: ' + (it.diverted_note||'')) : null});
             });
+          } else {
+            store.part_templates.filter(pt=>pt.crane_id===evt.crane_id).forEach(pt=>{
+              const pn = store.pending_notes.find(n=>n.crane_id===evt.crane_id && n.part_name===pt.part_name && !n.resolved);
+              store.operation_items.push({id:uid(), operation_id:op.id, part_name:pt.part_name, qty:pt.qty, sort_order:pt.sort_order, checked:false, checked_by:null, checked_at:null, diverted:false, diverted_note:null, source_note: pn ? pn.note : null});
+            });
           }
         }
         // opravilo/servis: brez samodejnih postavk — admin jih doda sam (addTaskItem)
@@ -954,7 +959,6 @@ async function renderOperationsList(containerId, types, kind, title){
         <div class="subtabs">
           <button class="${State[filterKey]==='odprto'?'active':''}" data-action="ops-filter" data-kind="${kind}" data-f="odprto">Odprto</button>
           <button class="${State[filterKey]==='zaključeno'?'active':''}" data-action="ops-filter" data-kind="${kind}" data-f="zaključeno">Zaključeno</button>
-          <button class="${State[filterKey]==='vse'?'active':''}" data-action="ops-filter" data-kind="${kind}" data-f="vse">Vse</button>
         </div>
       </div>
       ${filtered.length===0 ? `<p style="color:var(--text-dim);">Ni vnosov.</p>` : filtered.map(op=>renderOpCard(op,kind,nameById)).join('')}

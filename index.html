@@ -112,13 +112,19 @@ main{flex:1;padding:18px;max-width:1100px;width:100%;margin:0 auto;}
 
 /* ---------- operation cards ---------- */
 .op-card{border:1px solid var(--border);border-radius:9px;margin-bottom:10px;background:var(--panel-2);}
-.op-head{display:flex;align-items:center;gap:10px;padding:12px 14px;cursor:pointer;}
+.op-head{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:12px 14px;cursor:pointer;}
+.op-top{display:flex;align-items:center;gap:10px;}
+.op-essentials{display:flex;flex-direction:column;gap:3px;}
+.op-status-row{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-dim);flex-wrap:wrap;}
+.op-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;}
+.btn-lg{width:100%;justify-content:center;padding:14px;font-size:16px;}
+.lead-badge{cursor:default;}
+.lead-badge:hover{border-color:var(--border);}
 .op-head .type-badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;color:#fff;}
 .type-badge.naklad{background:var(--naklad);} .type-badge.razklad{background:var(--razklad);}
 .type-badge.opravilo{background:var(--opravilo);} .type-badge.servis{background:var(--servis);}
 .op-head .crane-name{font-weight:700;}
 .op-head .crane-code{color:var(--text-dim);font-size:12px;}
-.op-head .meta{margin-left:auto;display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-dim);}
 .progress-wrap{width:90px;height:6px;background:var(--border);border-radius:4px;overflow:hidden;}
 .progress-bar{height:100%;background:var(--ok);}
 .status-tag{font-size:11px;padding:2px 7px;border-radius:5px;border:1px solid var(--border);}
@@ -161,8 +167,6 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
 @media (max-width:640px){
   .cal-day{min-height:92px;font-size:11px;}
   main{padding:12px;}
-  .op-head{flex-wrap:wrap;}
-  .op-head .meta{margin-left:0;width:100%;flex-wrap:wrap;}
 }
 </style>
 </head>
@@ -957,20 +961,28 @@ function renderOpCard(op, kind, nameById={}){
   return `
     <div class="op-card">
       <div class="op-head" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">
-        <span class="type-badge ${op.type}">${TYPE_LABEL[op.type]}</span>
-        ${label}
-        ${op.event?.urgent ? `<span class="urgent-dot" title="Nujno"></span>` : ''}
-        <span class="meta">
-          <button class="btn btn-sm" data-action="op-detail" data-id="${op.id}">Podrobnosti</button>
-          ${op.event?.site_name ? escapeHtml(op.event.site_name)+' · ' : ''}${op.event ? fmtDate(op.event.start_at) : ''}
-          ${creatorName ? ` · Dodal: ${escapeHtml(creatorName)}` : ''}
-          ${op.lead_id
-            ? ` · Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}`
-            : (op.status==='odprto' ? ` · <button class="btn btn-sm" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')}
+        <div class="op-top">
+          <span class="type-badge ${op.type}">${TYPE_LABEL[op.type]}</span>
+          ${label}
+          ${op.event?.urgent ? `<span class="urgent-dot" title="Nujno"></span>` : ''}
+        </div>
+        <div class="op-essentials">
+          <div class="detail-line"><span class="k">Naslov</span>${escapeHtml(op.event?.title||'—')}</div>
+          <div class="detail-line"><span class="k">Lokacija</span>${escapeHtml(op.event?.site_name||'—')}</div>
+          <div class="detail-line"><span class="k">Začetek</span>${op.event ? fmtDateTime(op.event.start_at) : '—'}</div>
+        </div>
+        <div class="op-status-row">
           <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
-          ${checked}/${total}
+          <span>${checked}/${total}</span>
           <span class="status-tag ${op.status}">${op.status}</span>
-        </span>
+          ${creatorName ? `<span>Dodal: ${escapeHtml(creatorName)}</span>` : ''}
+        </div>
+        <div class="op-actions">
+          <button class="btn btn-sm" data-action="op-detail" data-id="${op.id}">Podrobnosti</button>
+          ${op.lead_id
+            ? `<div class="btn btn-lg lead-badge">Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}</div>`
+            : (op.status==='odprto' ? `<button class="btn btn-primary btn-lg" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')}
+        </div>
       </div>
       ${expanded ? `
         <div class="op-items">

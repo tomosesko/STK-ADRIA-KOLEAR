@@ -974,7 +974,8 @@ function renderOpCard(op, kind, nameById={}){
   const total = op.items.length;
   const checked = op.items.filter(i=>i.checked).length;
   const pct = total ? Math.round(checked/total*100) : 0;
-  const expanded = State[cfg.expandedKey] === op.id;
+  const isClosed = op.status === 'zaključeno';
+  const expanded = isClosed || State[cfg.expandedKey] === op.id;
   const label = op.crane
     ? `<span class="crane-name">${escapeHtml(op.crane.name)}</span><span class="crane-code mono">${escapeHtml(op.crane.code)}</span>`
     : `<span class="crane-name">${escapeHtml(op.event?.title || 'Splošno')}</span>`;
@@ -982,7 +983,7 @@ function renderOpCard(op, kind, nameById={}){
   const canCheck = !op.lead_id || op.lead_id===State.profile?.id || isAdmin();
   return `
     <div class="op-card">
-      <div class="op-head" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">
+      <div class="op-head" ${isClosed ? '' : `data-action="toggle-op" data-kind="${kind}" data-id="${op.id}"`}>
         <div class="op-top">
           <span class="type-badge ${op.type}">${TYPE_LABEL[op.type]}</span>
           ${label}
@@ -992,6 +993,7 @@ function renderOpCard(op, kind, nameById={}){
           <div class="detail-line"><span class="k">Naslov</span>${escapeHtml(op.event?.title||'—')}</div>
           <div class="detail-line"><span class="k">Lokacija</span>${escapeHtml(op.event?.site_name||'—')}</div>
           <div class="detail-line"><span class="k">Začetek</span>${op.event ? fmtDateTime(op.event.start_at) : '—'}</div>
+          ${isClosed && op.lead_id ? `<div class="detail-line"><span class="k">Vodil</span>${escapeHtml(nameById[op.lead_id]||'?')}</div>` : ''}
         </div>
         <div class="op-status-row">
           <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
@@ -1035,7 +1037,7 @@ function renderOpCard(op, kind, nameById={}){
           ${isAdmin() && op.status==='odprto' ? `<button class="btn btn-primary" data-action="close-op" data-kind="${kind}" data-id="${op.id}">Zaključi</button>`:''}
           ${isAdmin() && op.status==='zaključeno' ? `<button class="btn" data-action="reopen-op" data-kind="${kind}" data-id="${op.id}">Ponovno odpri</button>`:''}
         </div>
-        <div class="op-collapse" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">▴ Skrij ${isCraneKind?'dele':'naloge'}</div>
+        ${!isClosed ? `<div class="op-collapse" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">▴ Skrij ${isCraneKind?'dele':'naloge'}</div>` : ''}
       ` : ''}
     </div>`;
 }

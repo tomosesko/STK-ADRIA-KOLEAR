@@ -732,6 +732,28 @@ end;
 $$ language plpgsql security definer set search_path = public;
 
 -- ============================================================
+-- 18. MIGRACIJA (14. 12. 2026): samodejno zaključi prevzete naloge dan po
+-- začetku dogodka. Če je nekdo kliknil "Prevzamem", se šteje, da bo delo do
+-- takrat opravljeno — eno minuto po polnoči naslednjega dne se status sam
+-- prestavi iz "odprto" v "zaključeno". Če ni prevzeto, ostane odprto (nič se
+-- ne zgodi) — mora ga nekdo najprej pogledati/prevzeti. Klicano iz
+-- index.html ob prijavi in ob vsaki vrnitvi aplikacije v ospredje (isti
+-- vzorec kot check_stale_operations).
+-- ============================================================
+
+create or replace function auto_close_claimed_operations() returns void as $$
+begin
+  update operations o
+  set status = 'zaključeno', closed_at = now()
+  from calendar_events ce
+  where o.calendar_event_id = ce.id
+    and o.status = 'odprto'
+    and o.lead_id is not null
+    and now() >= date_trunc('day', ce.start_at) + interval '1 day 1 minute';
+end;
+$$ language plpgsql security definer set search_path = public;
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

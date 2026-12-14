@@ -120,6 +120,10 @@ main{flex:1;padding:18px;max-width:1100px;width:100%;margin:0 auto;}
 .btn-lg{width:100%;justify-content:center;padding:14px;font-size:16px;}
 .lead-badge{cursor:default;}
 .lead-badge:hover{border-color:var(--border);}
+.op-expand-hint{text-align:center;font-size:12px;color:var(--text-dim);margin-top:-2px;}
+.op-head:hover .op-expand-hint{color:var(--text);}
+.op-collapse{text-align:center;font-size:12px;color:var(--text-dim);cursor:pointer;padding:10px 14px;border-top:1px solid var(--border);}
+.op-collapse:hover{color:var(--text);background:var(--panel);}
 .op-head .type-badge{font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;color:#fff;}
 .type-badge.naklad{background:var(--naklad);} .type-badge.razklad{background:var(--razklad);}
 .type-badge.opravilo{background:var(--opravilo);} .type-badge.servis{background:var(--servis);}
@@ -434,6 +438,18 @@ function buildDemoDb(){
       });
       notify();
     },
+    async autoCloseClaimedOperations(){
+      const now = Date.now();
+      store.operations.forEach(o=>{
+        if(o.status!=='odprto' || !o.lead_id) return;
+        const ev = store.calendar_events.find(e=>e.id===o.calendar_event_id);
+        if(!ev) return;
+        const start = new Date(ev.start_at);
+        const threshold = new Date(start.getFullYear(), start.getMonth(), start.getDate()+1, 0, 1, 0).getTime();
+        if(now >= threshold){ o.status = 'zaključeno'; o.closed_at = new Date().toISOString(); }
+      });
+      notify();
+    },
     async listCraneModels(){ return store.crane_models; },
     async deleteEvent(id){
       const op = store.operations.find(o=>o.calendar_event_id===id);
@@ -541,6 +557,7 @@ function buildSupabaseDb(){
       return rows[0] || null;
     },
     async checkStaleOperations(){ check(await sb.rpc('check_stale_operations')); },
+    async autoCloseClaimedOperations(){ check(await sb.rpc('auto_close_claimed_operations')); },
     async listCraneModels(){ return check(await sb.from('crane_models').select('*').order('name')); },
     async listOperations(){
       const rows = check(await sb.from('operations').select('*, cranes(*), calendar_events(*), operation_items(*)'));
@@ -613,6 +630,7 @@ async function bootSession(){
   document.getElementById('demo-banner').classList.toggle('hidden', !DEMO_MODE);
   State.cranes = await db.listCranes();
   await db.checkStaleOperations();
+  await db.autoCloseClaimedOperations();
   render();
   initPushUi();
 }
@@ -983,6 +1001,7 @@ function renderOpCard(op, kind, nameById={}){
             ? `<div class="btn btn-lg lead-badge">Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}</div>`
             : (op.status==='odprto' ? `<button class="btn btn-primary btn-lg" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')}
         </div>
+        ${!expanded ? `<div class="op-expand-hint">▾ Prikaži ${isCraneKind?'dele':'naloge'}</div>` : ''}
       </div>
       ${expanded ? `
         <div class="op-items">
@@ -1012,6 +1031,7 @@ function renderOpCard(op, kind, nameById={}){
           ${isAdmin() && op.status==='odprto' ? `<button class="btn btn-primary" data-action="close-op" data-kind="${kind}" data-id="${op.id}">Zaključi</button>`:''}
           ${isAdmin() && op.status==='zaključeno' ? `<button class="btn" data-action="reopen-op" data-kind="${kind}" data-id="${op.id}">Ponovno odpri</button>`:''}
         </div>
+        <div class="op-collapse" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">▴ Skrij ${isCraneKind?'dele':'naloge'}</div>
       ` : ''}
     </div>`;
 }
@@ -1419,8 +1439,11 @@ db.onRealtime?.(()=>{ render(); });
 /* Varnostna mreža: na telefonu se realtime povezava ob zaklepu/
    zamenjavi omrežja včasih tiho prekine. Ko se app spet prikaže,
    dobi fokus ali se poveže na splet, osvežimo podatke sami. */
-function refreshIfLoggedIn(){
-  if(document.getElementById('app').classList.contains('show')) render();
+async function refreshIfLoggedIn(){
+  if(document.getElementById('app').classList.contains('show')){
+    await db.autoCloseClaimedOperations();
+    render();
+  }
 }
 document.addEventListener('visibilitychange', ()=>{ if(document.visibilityState==='visible') refreshIfLoggedIn(); });
 window.addEventListener('focus', refreshIfLoggedIn);

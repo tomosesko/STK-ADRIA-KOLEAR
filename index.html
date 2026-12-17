@@ -1042,12 +1042,13 @@ function renderOpCard(op, kind, nameById={}){
           ${isTaskKind && op.status==='odprto' ? '' : `<span class="status-tag ${op.status}">${op.status}</span>`}
           ${!isClosed && creatorName ? `<span>Dodal: ${escapeHtml(creatorName)}</span>` : ''}
         </div>
+        ${isTaskKind ? '' : `
         <div class="op-actions">
           <button class="btn btn-sm" data-action="op-detail" data-id="${op.id}">Podrobnosti</button>
           ${isClosed ? '' : (op.lead_id
             ? `<div class="btn btn-lg lead-badge">Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}</div>`
             : (op.status==='odprto' ? `<button class="btn btn-primary btn-lg" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : ''))}
-        </div>
+        </div>`}
         ${!expanded ? `<div class="op-expand-hint">▾ Prikaži ${isCraneKind?'dele':'naloge'}</div>` : ''}
       </div>
       ${expanded ? `
@@ -1075,6 +1076,9 @@ function renderOpCard(op, kind, nameById={}){
           </div>
         ` : ''}
         <div class="op-footer">
+          ${isTaskKind && !isClosed ? (op.lead_id
+            ? `<div class="btn lead-badge">Vodi: ${escapeHtml(nameById[op.lead_id]||'?')}</div>`
+            : (op.status==='odprto' ? `<button class="btn btn-primary" data-action="claim-op" data-kind="${kind}" data-id="${op.id}">Prevzamem</button>` : '')) : ''}
           ${isAdmin() && op.status==='odprto' ? `<button class="btn btn-primary" data-action="close-op" data-kind="${kind}" data-id="${op.id}">Zaključi</button>`:''}
           ${isAdmin() && op.status==='zaključeno' ? `<button class="btn" data-action="reopen-op" data-kind="${kind}" data-id="${op.id}">Ponovno odpri</button>`:''}
         </div>

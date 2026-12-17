@@ -845,6 +845,37 @@ where o.type = 'razklad'
 order by o.id, pt.sort_order;
 
 -- ============================================================
+-- 20. MIGRACIJA (17. 12. 2026): Opaženi defekti — slika + kratek opis,
+-- ki ju lahko ob prevzemu/razkladu žerjava doda kdorkoli (ne samo admin).
+-- ============================================================
+
+create table defects (
+  id uuid primary key default gen_random_uuid(),
+  crane_id uuid not null references cranes(id) on delete cascade,
+  description text not null,
+  photo_url text not null,
+  created_by uuid references profiles(id) default auth.uid(),
+  created_at timestamptz not null default now()
+);
+
+alter table defects enable row level security;
+
+create policy "defects_select" on defects for select using (auth.role() = 'authenticated');
+create policy "defects_insert" on defects for insert to authenticated with check (created_by = auth.uid());
+create policy "defects_admin_delete" on defects for delete using (is_admin());
+
+alter publication supabase_realtime add table defects;
+
+insert into storage.buckets (id, name, public)
+values ('defect-photos', 'defect-photos', true)
+on conflict (id) do nothing;
+
+create policy "defect_photos_read" on storage.objects
+  for select using (bucket_id = 'defect-photos');
+create policy "defect_photos_insert" on storage.objects
+  for insert to authenticated with check (bucket_id = 'defect-photos');
+
+-- ============================================================
 -- Konec. Po tem:
 -- 1) Authentication -> Users -> Invite user, za vsakega člana ekipe (email).
 --    Štirje admini: megi.podbregar@gmail.com (Marjetka Podbregar), gerryosome@gmail.com

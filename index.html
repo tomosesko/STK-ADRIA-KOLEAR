@@ -143,6 +143,15 @@ main{flex:1;padding:18px;max-width:1100px;width:100%;margin:0 auto;}
 .item-row.diverted .pname{text-decoration:line-through;color:var(--text-dim);}
 .op-footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--border);}
 
+/* ---------- opaženi defekti ---------- */
+.defect-card{display:flex;gap:12px;padding:10px;border:1px solid var(--border);border-radius:9px;margin-bottom:10px;background:var(--panel-2);}
+.defect-card img{width:84px;height:84px;object-fit:cover;border-radius:6px;cursor:pointer;flex-shrink:0;}
+.defect-body{flex:1;min-width:0;}
+.defect-crane{font-weight:700;margin-bottom:3px;}
+.defect-crane .crane-code{color:var(--text-dim);font-size:12px;font-weight:400;}
+.defect-desc{font-size:13px;margin-bottom:4px;white-space:pre-wrap;}
+.defect-meta{font-size:11px;color:var(--text-dim);}
+
 /* ---------- alerts ---------- */
 .alert-row{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border);border-radius:8px;margin-bottom:8px;background:var(--panel-2);}
 .alert-row.pn{border-left:3px solid var(--razklad);}
@@ -226,6 +235,7 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
     <button data-tab="ops">Naklad / Razklad</button>
     <button data-tab="opravila">Opravila</button>
     <button data-tab="servisi">Servisi</button>
+    <button data-tab="defekti">Opaženi defekti</button>
     <button data-tab="alerts">Opozorila <span class="count hidden" id="alerts-count">0</span></button>
     <button data-tab="admin" id="tab-admin-btn" class="hidden">Uprava</button>
   </nav>
@@ -239,6 +249,7 @@ table.admin-table input,table.admin-table select{width:100%;padding:5px 7px;back
     <section id="view-ops" class="hidden"></section>
     <section id="view-opravila" class="hidden"></section>
     <section id="view-servisi" class="hidden"></section>
+    <section id="view-defekti" class="hidden"></section>
     <section id="view-alerts" class="hidden"></section>
     <section id="view-admin" class="hidden"></section>
   </main>
@@ -321,11 +332,12 @@ function makeDemoStore(){
   ];
   const pending_notes = [];
   const alerts = [];
+  const defects = [];
   const crane_models = [
     {id:'m1', name:'Terex CTT 91-5', pdf_url:'https://stk-adria.com/wp-content/uploads/2024/12/Terex-ctt-91-5.pdf', notes:''},
     {id:'m2', name:'Terex CTT 152-6', pdf_url:'https://stk-adria.com/wp-content/uploads/2024/12/Terex-ctt-152-6.pdf', notes:''},
   ];
-  return {cranes, part_templates, profiles, calendar_events, operations, operation_items, pending_notes, alerts, crane_models};
+  return {cranes, part_templates, profiles, calendar_events, operations, operation_items, pending_notes, alerts, defects, crane_models};
 }
 
 function buildDemoDb(){
@@ -506,6 +518,19 @@ function buildDemoDb(){
     async resolveAlert(id){ const a=store.alerts.find(a=>a.id===id); a.resolved=true; a.resolved_at=new Date().toISOString(); notify(); },
     async listPendingNotes(){ return [...store.pending_notes].map(n=>({...n, crane: store.cranes.find(c=>c.id===n.crane_id)})).sort((a,b)=>b.created_at.localeCompare(a.created_at)); },
     async resolvePendingNote(id){ const n=store.pending_notes.find(n=>n.id===id); n.resolved=true; n.resolved_at=new Date().toISOString(); notify(); },
+    async listDefects(){ return [...store.defects].map(d=>({...d, crane: store.cranes.find(c=>c.id===d.crane_id)})).sort((a,b)=>b.created_at.localeCompare(a.created_at)); },
+    async createDefect({crane_id, description, file}){
+      const photo_url = await new Promise((resolve,reject)=>{
+        const reader = new FileReader();
+        reader.onload = ()=>resolve(reader.result);
+        reader.onerror = ()=>reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const d = {id:uid(), crane_id, description, photo_url, created_by:currentUser.id, created_at:new Date().toISOString()};
+      store.defects.push(d);
+      notify();
+      return d;
+    },
   };
 }
 
@@ -531,6 +556,7 @@ function buildSupabaseDb(){
         .on('postgres_changes', {event:'*', schema:'public', table:'operation_items'}, fn)
         .on('postgres_changes', {event:'*', schema:'public', table:'alerts'}, fn)
         .on('postgres_changes', {event:'*', schema:'public', table:'pending_notes'}, fn)
+        .on('postgres_changes', {event:'*', schema:'public', table:'defects'}, fn)
         .subscribe();
     },
     async getProfile(userId){ return check(await sb.from('profiles').select('*').eq('id',userId).single()); },
@@ -582,6 +608,18 @@ function buildSupabaseDb(){
       return rows.map(r=>({...r, crane:r.cranes}));
     },
     async resolvePendingNote(id){ check(await sb.rpc('resolve_pending_note', {note_id:id})); },
+    async listDefects(){
+      const rows = check(await sb.from('defects').select('*, cranes(*)').order('created_at',{ascending:false}));
+      return rows.map(r=>({...r, crane:r.cranes}));
+    },
+    async createDefect({crane_id, description, file}){
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g,'') || 'jpg';
+      const path = `${crane_id}/${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+      const up = await sb.storage.from('defect-photos').upload(path, file);
+      if(up.error) throw up.error;
+      const { data:{ publicUrl } } = sb.storage.from('defect-photos').getPublicUrl(path);
+      return check(await sb.from('defects').insert({crane_id, description, photo_url:publicUrl}).select().single());
+    },
   };
 }
 
@@ -971,11 +1009,13 @@ async function renderServisi(){ return renderOperationsList('view-servisi', ['se
 function renderOpCard(op, kind, nameById={}){
   const cfg = KIND_CONFIG[kind];
   const isCraneKind = kind==='ops';
+  const isTaskKind = kind==='opravila';
   const total = op.items.length;
   const checked = op.items.filter(i=>i.checked).length;
   const pct = total ? Math.round(checked/total*100) : 0;
   const isClosed = op.status === 'zaključeno';
-  const expanded = isClosed || State[cfg.expandedKey] === op.id;
+  const alwaysOpen = isClosed || isTaskKind;
+  const expanded = alwaysOpen || State[cfg.expandedKey] === op.id;
   const label = op.crane
     ? `<span class="crane-name">${escapeHtml(op.crane.name)}</span><span class="crane-code mono">${escapeHtml(op.crane.code)}</span>`
     : `<span class="crane-name">${escapeHtml(op.event?.title || 'Splošno')}</span>`;
@@ -983,7 +1023,7 @@ function renderOpCard(op, kind, nameById={}){
   const canCheck = !op.lead_id || op.lead_id===State.profile?.id || isAdmin();
   return `
     <div class="op-card">
-      <div class="op-head" ${isClosed ? '' : `data-action="toggle-op" data-kind="${kind}" data-id="${op.id}"`}>
+      <div class="op-head" ${alwaysOpen ? '' : `data-action="toggle-op" data-kind="${kind}" data-id="${op.id}"`}>
         <div class="op-top">
           <span class="type-badge ${op.type}">${TYPE_LABEL[op.type]}</span>
           ${label}
@@ -997,9 +1037,9 @@ function renderOpCard(op, kind, nameById={}){
           ${isClosed && op.lead_id ? `<div class="detail-line"><span class="k">Vodil</span>${escapeHtml(nameById[op.lead_id]||'?')}</div>` : ''}
         </div>
         <div class="op-status-row">
-          <span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
-          <span>${checked}/${total}</span>
-          <span class="status-tag ${op.status}">${op.status}</span>
+          ${isTaskKind ? '' : `<span class="progress-wrap"><span class="progress-bar" style="width:${pct}%"></span></span>
+          <span>${checked}/${total}</span>`}
+          ${isTaskKind && op.status==='odprto' ? '' : `<span class="status-tag ${op.status}">${op.status}</span>`}
           ${!isClosed && creatorName ? `<span>Dodal: ${escapeHtml(creatorName)}</span>` : ''}
         </div>
         <div class="op-actions">
@@ -1038,9 +1078,62 @@ function renderOpCard(op, kind, nameById={}){
           ${isAdmin() && op.status==='odprto' ? `<button class="btn btn-primary" data-action="close-op" data-kind="${kind}" data-id="${op.id}">Zaključi</button>`:''}
           ${isAdmin() && op.status==='zaključeno' ? `<button class="btn" data-action="reopen-op" data-kind="${kind}" data-id="${op.id}">Ponovno odpri</button>`:''}
         </div>
-        ${!isClosed ? `<div class="op-collapse" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">▴ Skrij ${isCraneKind?'dele':'naloge'}</div>` : ''}
+        ${!alwaysOpen ? `<div class="op-collapse" data-action="toggle-op" data-kind="${kind}" data-id="${op.id}">▴ Skrij ${isCraneKind?'dele':'naloge'}</div>` : ''}
       ` : ''}
     </div>`;
+}
+
+/* ============================================================
+   OPAŽENI DEFEKTI
+============================================================ */
+async function renderDefekti(){
+  const el = document.getElementById('view-defekti');
+  const [defects, profiles] = await Promise.all([db.listDefects(), db.listProfiles()]);
+  const nameById = Object.fromEntries(profiles.map(p=>[p.id, p.full_name || p.email]));
+
+  el.innerHTML = `
+    <div class="panel">
+      <h2 style="margin-top:0;">Opaženi defekti</h2>
+      <div class="field"><label>Žerjav</label>
+        <select id="df-crane">
+          ${State.cranes.map(c=>`<option value="${c.id}">${escapeHtml(c.name)} — ${escapeHtml(c.code)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="field"><label>Slika</label><input type="file" accept="image/*" id="df-photo"></div>
+      <div class="field"><label>Kaj je vidno / kaj se je zgodilo</label><textarea id="df-desc" placeholder="npr. upognjen nosilec na roki, odrgnina na stolpu ..."></textarea></div>
+      <div class="err" id="df-err"></div>
+      <button class="btn btn-primary" data-action="save-defect">+ Dodaj defekt</button>
+    </div>
+    <div class="panel">
+      ${defects.length===0 ? `<p style="color:var(--text-dim);">Ni zabeleženih defektov.</p>` : defects.map(d=>`
+        <div class="defect-card">
+          <img src="${escapeHtml(d.photo_url)}" alt="" data-action="view-photo" data-url="${escapeHtml(d.photo_url)}">
+          <div class="defect-body">
+            <div class="defect-crane">${escapeHtml(d.crane?.name||'—')} <span class="crane-code mono">${escapeHtml(d.crane?.code||'')}</span></div>
+            <div class="defect-desc">${escapeHtml(d.description)}</div>
+            <div class="defect-meta">Dodal: ${escapeHtml(nameById[d.created_by]||'?')} · ${fmtDateTime(d.created_at)}</div>
+          </div>
+        </div>`).join('')}
+    </div>`;
+}
+async function saveDefectForm(){
+  const crane_id = document.getElementById('df-crane').value;
+  const file = document.getElementById('df-photo').files[0];
+  const description = document.getElementById('df-desc').value.trim();
+  const errEl = document.getElementById('df-err');
+  if(!crane_id){ errEl.textContent='Izberi žerjav.'; return; }
+  if(!file){ errEl.textContent='Dodaj sliko.'; return; }
+  if(!description){ errEl.textContent='Napiši kratek opis.'; return; }
+  errEl.textContent = '';
+  const btn = document.querySelector('[data-action="save-defect"]');
+  btn.disabled = true; btn.textContent = 'Shranjujem…';
+  try{
+    await db.createDefect({crane_id, description, file});
+    await renderDefekti();
+  }catch(e){
+    errEl.textContent = e.message;
+    btn.disabled = false; btn.textContent = '+ Dodaj defekt';
+  }
 }
 
 /* ============================================================
@@ -1219,6 +1312,7 @@ async function render(){
   document.getElementById('view-ops').classList.toggle('hidden', State.tab!=='ops');
   document.getElementById('view-opravila').classList.toggle('hidden', State.tab!=='opravila');
   document.getElementById('view-servisi').classList.toggle('hidden', State.tab!=='servisi');
+  document.getElementById('view-defekti').classList.toggle('hidden', State.tab!=='defekti');
   document.getElementById('view-alerts').classList.toggle('hidden', State.tab!=='alerts');
   document.getElementById('view-admin').classList.toggle('hidden', State.tab!=='admin');
 
@@ -1226,6 +1320,7 @@ async function render(){
   if(State.tab==='ops') await renderOps();
   if(State.tab==='opravila') await renderOpravila();
   if(State.tab==='servisi') await renderServisi();
+  if(State.tab==='defekti') await renderDefekti();
   if(State.tab==='alerts') await renderAlerts();
   if(State.tab==='admin') await renderAdmin();
   await refreshAlertBadge();
@@ -1353,6 +1448,9 @@ document.addEventListener('click', async (ev)=>{
       await KIND_CONFIG[kind].render(); return refreshAlertBadge();
     }
     case 'reopen-op': { ev.stopPropagation(); const kind=t.dataset.kind; await db.reopenOperation(t.dataset.id); return KIND_CONFIG[kind].render(); }
+
+    case 'save-defect': return saveDefectForm();
+    case 'view-photo': return openModal(`<img src="${escapeHtml(t.dataset.url)}" style="max-width:100%;border-radius:8px;display:block;"><div class="modal-actions"><button class="btn" data-action="modal-close">Zapri</button></div>`);
 
     case 'resolve-alert': await db.resolveAlert(t.dataset.id); return renderAlerts();
     case 'resolve-note': await db.resolvePendingNote(t.dataset.id); return renderAlerts();
